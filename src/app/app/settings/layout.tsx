@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
     title: "Settings",
-    description: "Manage your preferences, payment methods, contacts, and account settings.",
+    description: "Manage your Voidentry preferences, payment methods, contacts, and account settings.",
 };
 
 export default function SettingsLayout({
