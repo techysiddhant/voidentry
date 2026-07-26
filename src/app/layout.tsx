@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/toaster";
 import Providers from "@/components/providers";
 import Script from "next/script";
+import { SITE_URL } from "@/lib/site-config";
 
 const geistMonoHeading = Geist_Mono({ subsets: ['latin'], variable: '--font-heading' });
 
@@ -21,8 +22,44 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-	title: "VoidEntry",
-	description: "Ai Powered Expense Manager",
+	metadataBase: new URL(SITE_URL),
+	title: {
+		default: "Voidentry — AI-Powered Expense Tracker",
+		template: "%s | Voidentry",
+	},
+	description:
+		"Track daily expenses with AI-powered natural language parsing. Built for India, in Rupees. Categorize spending, manage cycles, and gain financial insights.",
+	keywords: [
+		"expense tracker",
+		"expense manager",
+		"AI expense tracking",
+		"personal finance India",
+		"budget tracker",
+		"money manager",
+		"rupee expense tracker",
+	],
+	openGraph: {
+		title: "Voidentry — AI-Powered Expense Tracker",
+		description:
+			"Track daily expenses with AI-powered natural language parsing. Built for India, in Rupees.",
+		url: "/",
+		siteName: "Voidentry",
+		locale: "en_IN",
+		type: "website",
+	},
+	twitter: {
+		card: "summary",
+		title: "Voidentry — AI-Powered Expense Tracker",
+		description:
+			"Track daily expenses with AI-powered natural language parsing. Built for India, in Rupees.",
+	},
+	robots: {
+		index: true,
+		follow: true,
+	},
+	icons: {
+		icon: "/favicon.svg",
+	},
 };
 
 export default function RootLayout({
@@ -32,9 +69,7 @@ export default function RootLayout({
 }>) {
 	return (
 		<html lang="en" className={cn("font-mono", jetbrainsMono.variable, geistMonoHeading.variable)}>
-			<head>
-				<link rel="icon" href="/favicon.svg" type="image/svg+xml"></link>
-			</head>
+			<head />
 			<body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
 				<Toaster />
 				<Providers>{children}</Providers>

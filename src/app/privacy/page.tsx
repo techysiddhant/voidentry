@@ -3,8 +3,12 @@ import Footer from "@/components/footer";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-    title: "Privacy Notice | Voidentry",
-    description: "Privacy Notice and Data Consent declaration for Voidentry users in India.",
+    title: "Privacy Notice",
+    description:
+        "Privacy Notice and Data Consent declaration for Voidentry users in India under the DPDP Act 2023.",
+    alternates: {
+        canonical: "/privacy",
+    },
 };
 
 export default function PrivacyPage() {

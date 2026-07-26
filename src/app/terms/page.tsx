@@ -3,8 +3,12 @@ import Footer from "@/components/footer";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-    title: "Terms of Service | Voidentry",
-    description: "Terms and Conditions of usage for the Voidentry expense manager application.",
+    title: "Terms of Service",
+    description:
+        "Terms and Conditions governing usage of the Voidentry AI-powered expense manager application.",
+    alternates: {
+        canonical: "/terms",
+    },
 };
 
 export default function TermsPage() {
