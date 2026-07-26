@@ -93,6 +93,7 @@ export default function AuthPage() {
             }
 
             queryClient.clear();
+            router.refresh();
             router.replace("/app");
         },
     });
