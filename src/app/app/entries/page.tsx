@@ -15,6 +15,7 @@ import { entriesApi } from "@/lib/api/entries";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import { clearedSearch } from "@/lib/entry-filter";
 import { FilterBar } from "@/components/entries/filter-bar";
+import { CycleSwitcher } from "@/components/cycle-switcher";
 import { formatMoney, formatDateRange } from "@/lib/utils";
 import toast from "react-hot-toast";
 
@@ -52,9 +53,12 @@ export default function EntriesPage() {
     });
 
     const activeCycleId = settings?.preferences?.activeCycleId;
+
+    const [selectedCycleId, setSelectedCycleId] = useState<string | undefined>();
+    const effectiveCycleId = selectedCycleId ?? activeCycleId ?? cycles?.[0]?.id;
     const activeCycle = useMemo(() => {
-        return cycles?.find((c) => c.id === activeCycleId);
-    }, [cycles, activeCycleId]);
+        return cycles?.find((c) => c.id === effectiveCycleId);
+    }, [cycles, effectiveCycleId]);
 
     // 4. Fetch Entries (Infinite Query with server-side filters)
     const {
@@ -64,16 +68,16 @@ export default function EntriesPage() {
         isFetchingNextPage,
         isLoading: isEntriesLoading,
     } = useInfiniteQuery({
-        queryKey: [QUERY_KEYS.ENTRIES, activeCycleId, search],
+        queryKey: [QUERY_KEYS.ENTRIES, effectiveCycleId, search],
         queryFn: ({ pageParam }) =>
             entriesApi.getEntries({
                 ...search,
-                cycleId: activeCycleId,
+                cycleId: effectiveCycleId,
                 cursor: pageParam,
             }),
         initialPageParam: null as string | null,
         getNextPageParam: (lastPage) => lastPage.nextCursor,
-        enabled: !!activeCycleId,
+        enabled: !!effectiveCycleId,
     });
 
     // 5. Invalidate and Mutations
@@ -108,9 +112,9 @@ export default function EntriesPage() {
     const dateRefs = useRef<Map<string, HTMLElement>>(new Map());
 
     const cycleExpenses = useMemo(() => {
-        if (!activeCycleId) return [];
-        return expenses.filter((e) => e.cycleId === activeCycleId);
-    }, [expenses, activeCycleId]);
+        if (!effectiveCycleId) return [];
+        return expenses.filter((e) => e.cycleId === effectiveCycleId);
+    }, [expenses, effectiveCycleId]);
 
     const scopeExpenses = useMemo(() => {
         return search.scope === "all" ? expenses : cycleExpenses;
@@ -128,7 +132,7 @@ export default function EntriesPage() {
         return [...map.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
     }, [filtered]);
 
-    const total = useMemo(() => cycleExpenses.reduce((s, e) => s + e.amount, 0), [cycleExpenses]);
+    const total = entriesData?.pages[0]?.cycleTotal ?? 0;
     const filteredTotal = useMemo(() => filtered.reduce((s, e) => s + e.amount, 0), [filtered]);
 
     const openNew = () => {
@@ -186,6 +190,23 @@ export default function EntriesPage() {
     }
 
     if (!activeCycle) {
+        if (cycles && cycles.length > 0) {
+            return (
+                <div className="px-6 md:px-10 py-8 text-center">
+                    <div className="font-serif text-3xl italic">No Active Cycle</div>
+                    <div className="mt-2 font-mono text-xs uppercase tracking-widest text-mute mb-4">
+                        Select a cycle to browse its entries.
+                    </div>
+                    <div className="inline-block">
+                        <CycleSwitcher
+                            cycles={cycles}
+                            selectedCycleId={cycles[0].id}
+                            onSelect={setSelectedCycleId}
+                        />
+                    </div>
+                </div>
+            );
+        }
         return (
             <div className="px-6 md:px-10 py-8 text-center">
                 <div className="font-serif text-3xl italic">No Active Cycle</div>
@@ -206,11 +227,25 @@ export default function EntriesPage() {
         <div className="px-6 md:px-10 py-8">
             <header className="flex flex-wrap items-end justify-between gap-6 border-b-2 border-ink pb-6">
                 <div>
-                    <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-mute">№ 002 — entries</div>
-                    <h1 className="mt-1 font-serif text-4xl md:text-5xl leading-[0.95] tracking-tight">
-                        {activeCycle.label}
-                    </h1>
-                    <div className="mt-2 font-mono text-xs text-mute">{formatDateRange(activeCycle.start, activeCycle.end)}</div>
+                    <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-mute">No 002 — entries</div>
+                    {cycles && cycles.length > 0 && effectiveCycleId ? (
+                        <>
+                            <div className="mt-1">
+                                <CycleSwitcher
+                                    cycles={cycles}
+                                    selectedCycleId={effectiveCycleId}
+                                    onSelect={setSelectedCycleId}
+                                />
+                            </div>
+                            {activeCycle && (
+                                <div className="mt-2 font-mono text-xs text-mute">{formatDateRange(activeCycle.start, activeCycle.end)}</div>
+                            )}
+                        </>
+                    ) : (
+                        <h1 className="mt-1 font-serif text-4xl md:text-5xl leading-[0.95] tracking-tight">
+                            {activeCycle?.label}
+                        </h1>
+                    )}
                 </div>
                 <div className="flex items-end gap-4">
                     <div className="text-right">
@@ -369,6 +404,7 @@ export default function EntriesPage() {
                 open={dialogOpen}
                 onClose={() => { setDialogOpen(false); setEditing(null); }}
                 editing={editing}
+                cycleId={effectiveCycleId}
             />
         </div>
     );

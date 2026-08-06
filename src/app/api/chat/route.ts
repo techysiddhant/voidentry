@@ -41,11 +41,13 @@ export async function POST(request: Request) {
             userId: session.user.id,
             message: input.message,
             previousResult: input.previousResult,
+            cycleId: input.cycleId,
         });
 
         await captureServerEvent(session.user.id, "expense_parse_completed", {
             provider: response.provider,
-            requires_clarification: Boolean("clarification" in response.result),
+            entry_count: response.results.length,
+            requires_clarification: Boolean(response.clarification),
         });
 
         return ok(response);

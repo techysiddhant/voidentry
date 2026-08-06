@@ -8,7 +8,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { buildSystemPrompt, buildResponseSchema, type PromptContext } from "./prompt-builder";
 import { runGemini } from "./ai-providers";
-import { sanitizeResult, type SanitizerContext } from "./sanitizer";
+import { sanitizeResults, type SanitizerContext } from "./sanitizer";
 import type { ChatResponse, ChatParseResult } from "@/types/chat";
 
 type DbType = ReturnType<typeof getDb>;
@@ -18,6 +18,7 @@ interface ParseChatOpts {
     userId: string;
     message: string;
     previousResult?: ChatParseResult | null;
+    cycleId?: string;
 }
 
 /**
@@ -66,27 +67,27 @@ export async function parseChatMessage(opts: ParseChatOpts): Promise<ChatRespons
         }),
     ]);
 
-    // ── Resolve active cycle for date bounds ────────────────────────────────
-    const activeCycleId = prefResult[0]?.activeCycleId;
+    // ── Resolve cycle for date bounds ─────────────────────────────────────
+    const resolvedCycleId = opts.cycleId || prefResult[0]?.activeCycleId;
     let cycleStart = new Date().toISOString().slice(0, 10);
     let cycleEnd = cycleStart;
 
-    if (activeCycleId) {
-        const activeCycle = await db
+    if (resolvedCycleId) {
+        const targetCycle = await db
             .select()
             .from(cycle)
             .where(
                 and(
-                    eq(cycle.id, activeCycleId),
+                    eq(cycle.id, resolvedCycleId),
                     eq(cycle.userId, userId),
                     isNull(cycle.deletedAt),
                 )
             )
             .limit(1);
 
-        if (activeCycle.length > 0) {
-            cycleStart = activeCycle[0].start;
-            cycleEnd = activeCycle[0].end;
+        if (targetCycle.length > 0) {
+            cycleStart = targetCycle[0].start;
+            cycleEnd = targetCycle[0].end;
         }
     }
 
@@ -146,9 +147,8 @@ export async function parseChatMessage(opts: ParseChatOpts): Promise<ChatRespons
 
     if (!geminiKey) {
         return {
-            result: {
-                clarification: "AI service is not configured. Please add your API key.",
-            },
+            results: [],
+            clarification: "AI service is not configured. Please add your API key.",
             provider: "unavailable",
         };
     }
@@ -172,17 +172,17 @@ export async function parseChatMessage(opts: ParseChatOpts): Promise<ChatRespons
     });
 
     if (geminiResult) {
-        const sanitized = sanitizeResult(geminiResult.result, sanitizerCtx);
+        const sanitized = sanitizeResults(geminiResult.result, sanitizerCtx);
         return {
-            result: normalizeParseResult(sanitized),
+            results: sanitized.entries.map(normalizeParseResult),
+            clarification: sanitized.clarification,
             provider: geminiResult.provider,
         };
     }
 
     return {
-        result: {
-            clarification: "I'm having trouble connecting to Gemini right now. Please try again or log manually.",
-        },
+        results: [],
+        clarification: "I'm having trouble connecting to Gemini right now. Please try again or log manually.",
         provider: "unavailable",
     };
 }

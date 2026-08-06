@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { getDb } from "@/db/client";
-import { expense, expenseSplitParticipant, userPreferences } from "@/db/schema";
+import { cycle, expense, expenseSplitParticipant, userPreferences } from "@/db/schema";
 import { resolveCategory } from "@/lib/db/helpers/resolve-category";
 import { resolveSubCategory } from "@/lib/db/helpers/resolve-sub-category";
 import { resolvePaymentMethod } from "@/lib/db/helpers/resolve-payment-method";
@@ -18,16 +18,31 @@ export async function createExpense(opts: {
 }): Promise<ExpenseWithRelations> {
     const { db, userId, input } = opts;
 
-    // 1. Retrieve the active cycle of preferences
-    const prefs = await db
-        .select()
-        .from(userPreferences)
-        .where(eq(userPreferences.userId, userId))
+    // 1. Resolve cycle — use provided cycleId or fall back to active cycle
+    let resolvedCycleId = input.cycleId;
+
+    if (!resolvedCycleId) {
+        const prefs = await db
+            .select()
+            .from(userPreferences)
+            .where(eq(userPreferences.userId, userId))
+            .limit(1);
+
+        resolvedCycleId = prefs[0]?.activeCycleId ?? undefined;
+    }
+
+    if (!resolvedCycleId) {
+        throw new ApiError(400, "No active cycle configured");
+    }
+
+    const [ownedCycle] = await db
+        .select({ id: cycle.id })
+        .from(cycle)
+        .where(and(eq(cycle.id, resolvedCycleId), eq(cycle.userId, userId)))
         .limit(1);
 
-    const activeCycleId = prefs[0]?.activeCycleId;
-    if (!activeCycleId) {
-        throw new ApiError(400, "No active cycle configured");
+    if (!ownedCycle) {
+        throw new ApiError(400, "Cycle not found or unavailable");
     }
 
     // 2. Resolve or Auto-Create Category
@@ -67,7 +82,7 @@ export async function createExpense(opts: {
         .values({
             id: expenseId,
             userId,
-            cycleId: activeCycleId,
+            cycleId: resolvedCycleId,
             amount: Math.round(input.amount * 100),
             note: input.note,
             categoryId: cat.id,
@@ -117,7 +132,7 @@ export async function createExpense(opts: {
               }
             : undefined,
         date: input.date,
-        cycleId: activeCycleId,
+        cycleId: resolvedCycleId,
         payment: {
             type: pm.typeCode as any,
             methodId: pm.id,

@@ -1,4 +1,4 @@
-import { and, eq, isNull, or, lt, desc, inArray, like, gte, lte, isNotNull } from "drizzle-orm";
+import { and, eq, isNull, or, lt, desc, inArray, like, gte, lte, isNotNull, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { expense, expenseSplitParticipant, category, subCategory, paymentMethod } from "@/db/schema";
 import { formatExpenseRow } from "@/lib/db/formatters/expense";
@@ -286,8 +286,26 @@ export async function getEntries(opts: {
     const hasMore = rows.length > limit;
     const pageRows = hasMore ? rows.slice(0, limit) : rows;
 
+    // ── Cycle total (first page only) ──────────────────────────────────────
+    const isFirstPage = !opts.cursor;
+    let cycleTotal: number | undefined;
+
+    if (isFirstPage && cycleId) {
+        const [sumRow] = await db
+            .select({ total: sql<number>`sum(${expense.amount})` })
+            .from(expense)
+            .where(
+                and(
+                    eq(expense.userId, userId),
+                    eq(expense.cycleId, cycleId),
+                    isNull(expense.deletedAt),
+                ),
+            );
+        cycleTotal = (sumRow?.total || 0) / 100;
+    }
+
     if (pageRows.length === 0) {
-        return { items: [], nextCursor: null, hasMore: false };
+        return { items: [], nextCursor: null, hasMore: false, cycleTotal };
     }
 
     // ── Build lookup maps (parallel) ────────────────────────────────────────
@@ -309,5 +327,5 @@ export async function getEntries(opts: {
         ? encodeCursor(lastRow.date, lastRow.id)
         : null;
 
-    return { items, nextCursor, hasMore };
+    return { items, nextCursor, hasMore, cycleTotal };
 }

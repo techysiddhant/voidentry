@@ -50,6 +50,7 @@ export interface ExpenseWithRelations {
 }
 
 export interface ExpenseCreateInput extends ExpenseInput {
+    cycleId?: string;
     _newPaymentMethod?: { type: PaymentType; label: string } | null;
     _newSubCategoryName?: string | null;
 }
@@ -59,4 +60,5 @@ export interface PaginatedResponse<T> {
     items: T[];
     nextCursor: string | null;
     hasMore: boolean;
+    cycleTotal?: number;
 }

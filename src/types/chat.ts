@@ -23,8 +23,14 @@ export interface ChatParseResult {
     clarification?: string | null;
 }
 
+export interface ChatMultiResult {
+    entries: ChatParseResult[];
+    clarification?: string;
+}
+
 export interface ChatResponse {
-    result: ChatParseResult;
+    results: ChatParseResult[];
+    clarification?: string;
     provider: "gateway" | "gemini" | "unavailable";
 }
 
@@ -53,13 +59,16 @@ export interface PendingDraft {
     _correctedInput?: string | null;
 }
 
-/** Chat message union — either a user message or an assistant message with optional draft. */
+export type DraftStatus = "pending" | "confirmed" | "discarded";
+
+/** Chat message union — either a user message or an assistant message with optional drafts. */
 export type Msg =
     | { id: string; role: "user"; text: string }
     | {
           id: string;
           role: "assistant";
-          status: "pending" | "confirmed" | "discarded";
+          status: DraftStatus;
           text: string;
-          draft?: PendingDraft;
+          drafts?: PendingDraft[];
+          draftStatuses?: DraftStatus[];
       };

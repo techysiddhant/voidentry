@@ -1,7 +1,7 @@
 // ─── Gemini AI Provider Runner ──────────────────────────────────────────────────
 // Executes generative expense parsing directly via Google AI Studio API.
 
-import type { ChatParseResult } from "@/types/chat";
+import type { ChatMultiResult } from "@/types/chat";
 
 interface ProviderOpts {
     geminiKey: string;
@@ -11,7 +11,7 @@ interface ProviderOpts {
 }
 
 interface ProviderResult {
-    result: ChatParseResult;
+    result: ChatMultiResult;
     provider: "gemini";
 }
 
@@ -59,7 +59,11 @@ export async function runGemini(opts: ProviderOpts): Promise<ProviderResult | nu
             return null;
         }
 
-        const parsed: ChatParseResult = JSON.parse(text.trim());
+        const raw = JSON.parse(text.trim());
+        const parsed: ChatMultiResult = {
+            entries: Array.isArray(raw.entries) ? raw.entries : [raw],
+            clarification: raw.clarification ?? undefined,
+        };
         return { result: parsed, provider: "gemini" };
     } catch (err: any) {
         if (err?.name === "AbortError") {
