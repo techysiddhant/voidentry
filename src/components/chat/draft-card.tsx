@@ -12,6 +12,7 @@ interface DraftCardProps {
     draft: PendingDraft;
     status: "pending" | "confirmed" | "discarded";
     isEditing?: boolean;
+    disableAutoConfirm?: boolean;
     onConfirm: () => void;
     onDiscard: () => void;
     onEdit: () => void;
@@ -19,26 +20,12 @@ interface DraftCardProps {
 
 const AUTO_CONFIRM_SECS = 10;
 
-function getShortPaymentType(name: string): string {
-    if (!name) return "";
-    const lower = name.toLowerCase();
-    if (lower.includes("net") || lower.includes("banking")) return "Net";
-    if (lower.includes("later")) return "Later";
-    if (lower.includes("wallet")) return "Wal";
-    if (name.length > 5) {
-        const parts = name.split(/\s+/);
-        if (parts[0].length > 4) {
-            return parts[0].slice(0, 3) + ".";
-        }
-        return parts[0];
-    }
-    return name;
-}
 
 export function DraftCard({
     draft,
     status,
     isEditing,
+    disableAutoConfirm,
     onConfirm,
     onDiscard,
     onEdit,
@@ -63,7 +50,7 @@ export function DraftCard({
      * - Stops (and clears interval) when status changes to anything else or is editing.
      */
     useEffect(() => {
-        if (status !== "pending" || isEditing) {
+        if (status !== "pending" || isEditing || disableAutoConfirm) {
             if (timerRef.current) {
                 clearInterval(timerRef.current);
                 timerRef.current = null;
@@ -91,14 +78,14 @@ export function DraftCard({
             }
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [status, isEditing]);
+    }, [status, isEditing, disableAutoConfirm]);
 
     const category = categoryByCode[draft.categoryCode];
     const subCategory = draft.subCategoryCode ? subCategoryByCode[draft.subCategoryCode] : undefined;
 
+    const matchedMethod = settings?.paymentMethods?.find((m) => m.id === draft.payment.methodId);
     const pmType = settings?.paymentMethodTypes?.find((t) => t.code === draft.payment.type);
-    const payLabel = pmType?.name ?? draft.payment.type;
-    const payShort = getShortPaymentType(payLabel);
+    const payLabel = matchedMethod?.label ?? draft._newPaymentMethod?.label ?? pmType?.name ?? draft.payment.type;
 
     const dimmed = status === "discarded";
     const progressPct = ((AUTO_CONFIRM_SECS - countdown) / AUTO_CONFIRM_SECS) * 100;
@@ -135,7 +122,7 @@ export function DraftCard({
                         })}
                     </span>
                     <span>·</span>
-                    <span>{payShort}</span>
+                    <span>{payLabel}</span>
                     {draft.split && (
                         <>
                             <span>·</span>
@@ -178,42 +165,40 @@ export function DraftCard({
                 {/* Pending actions: countdown + buttons */}
                 {status === "pending" && (
                     <>
-                        {/* Progress bar */}
-                        <div className="mt-3 h-0.5 bg-ink/10 overflow-hidden">
-                            <div
-                                className="h-full bg-ink/25 transition-all duration-1000 ease-linear"
-                                style={{ width: `${progressPct}%` }}
-                            />
-                        </div>
+                        {!disableAutoConfirm && (
+                            <>
+                                <div className="mt-3 h-0.5 bg-ink/10 overflow-hidden">
+                                    <div
+                                        className="h-full bg-ink/25 transition-all duration-1000 ease-linear"
+                                        style={{ width: `${progressPct}%` }}
+                                    />
+                                </div>
+                                <div className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] text-mute">
+                                    <Clock className="h-3 w-3" />
+                                    Auto-saving in {countdown}s
+                                </div>
+                            </>
+                        )}
 
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                            {/* Countdown label */}
-                            <div className="inline-flex items-center gap-1 font-mono text-[10px] text-mute">
-                                <Clock className="h-3 w-3" />
-                                Auto-saving in {countdown}s
-                            </div>
-
-                            {/* Action buttons */}
-                            <div className="flex flex-wrap gap-2">
-                                <button
-                                    onClick={onConfirm}
-                                    className="brutal-border brutal-press bg-teal text-paper px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest inline-flex items-center gap-1.5"
-                                >
-                                    <Check className="h-3.5 w-3.5" /> Confirm
-                                </button>
-                                <button
-                                    onClick={onEdit}
-                                    className="brutal-border brutal-press bg-paper px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest inline-flex items-center gap-1.5"
-                                >
-                                    <Pencil className="h-3.5 w-3.5" /> Edit
-                                </button>
-                                <button
-                                    onClick={onDiscard}
-                                    className="brutal-border brutal-press bg-paper px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest inline-flex items-center gap-1.5"
-                                >
-                                    <X className="h-3.5 w-3.5" /> Discard
-                                </button>
-                            </div>
+                        <div className={`${disableAutoConfirm ? "mt-3" : "mt-2"} flex flex-wrap items-center justify-end gap-2`}>
+                            <button
+                                onClick={onConfirm}
+                                className="brutal-border brutal-press bg-teal text-paper px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest inline-flex items-center gap-1.5"
+                            >
+                                <Check className="h-3.5 w-3.5" /> Confirm
+                            </button>
+                            <button
+                                onClick={onEdit}
+                                className="brutal-border brutal-press bg-paper px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest inline-flex items-center gap-1.5"
+                            >
+                                <Pencil className="h-3.5 w-3.5" /> Edit
+                            </button>
+                            <button
+                                onClick={onDiscard}
+                                className="brutal-border brutal-press bg-paper px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest inline-flex items-center gap-1.5"
+                            >
+                                <X className="h-3.5 w-3.5" /> Discard
+                            </button>
                         </div>
                     </>
                 )}

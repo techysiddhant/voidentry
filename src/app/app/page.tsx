@@ -10,7 +10,8 @@ import { QUERY_KEYS } from "@/lib/query-keys";
 import { ExpenseDialog } from "@/components/entries/expense-dialog";
 import { UserBubble } from "@/components/chat/user-bubble";
 import { AssistantBubble } from "@/components/chat/assistant-bubble";
-import type { Msg, PendingDraft } from "@/types/chat";
+import type { Msg, PendingDraft, DraftStatus } from "@/types/chat";
+import { CycleSwitcher } from "@/components/cycle-switcher";
 import type { ExpenseCreateInput } from "@/types/expense";
 import toast from "react-hot-toast";
 
@@ -32,6 +33,13 @@ export default function ChatPage() {
     const activeCycle = useMemo(
         () => cycles?.find((c) => c.id === activeCycleId),
         [cycles, activeCycleId],
+    );
+
+    const [selectedCycleId, setSelectedCycleId] = useState<string | undefined>();
+    const effectiveCycleId = selectedCycleId ?? activeCycleId;
+    const selectedCycle = useMemo(
+        () => cycles?.find((c) => c.id === effectiveCycleId),
+        [cycles, effectiveCycleId],
     );
 
     const paymentMethods = useMemo(() => settings?.paymentMethods ?? [], [settings]);
@@ -56,30 +64,43 @@ export default function ChatPage() {
     const [loading, setLoading] = useState(false);
     const [editorOpen, setEditorOpen] = useState(false);
     const [editorMsgId, setEditorMsgId] = useState<string | null>(null);
+    const [editorDraftIndex, setEditorDraftIndex] = useState<number>(0);
     const [editorInitial, setEditorInitial] = useState<PendingDraft | null>(null);
     const bottomRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const messagesRef = useRef(messages);
 
-    // Race-condition guard for confirm
-    const confirmedIds = useRef<Set<string>>(new Set());
-    const confirmingIds = useRef<Set<string>>(new Set());
+    const confirmingKeys = useRef<Set<string>>(new Set());
 
-    // Set welcome message once cycle is loaded
+    // Set welcome message once cycle is loaded, and when cycle changes
     const welcomeSet = useRef(false);
+    const lastCycleId = useRef<string | undefined>(undefined);
     useEffect(() => {
-        if (!welcomeSet.current && activeCycle) {
+        if (!selectedCycle) return;
+        if (!welcomeSet.current) {
             welcomeSet.current = true;
+            lastCycleId.current = selectedCycle.id;
             setMessages([
                 {
                     id: crypto.randomUUID(),
                     role: "assistant",
                     status: "confirmed",
-                    text: `You're logging to ${activeCycle.label}. Just type what you spent — amount, what for. I'll handle the rest.`,
+                    text: `You're logging to ${selectedCycle.label}. Just type what you spent — amount, what for. I'll handle the rest.`,
+                },
+            ]);
+        } else if (lastCycleId.current !== selectedCycle.id) {
+            lastCycleId.current = selectedCycle.id;
+            setMessages((prev) => [
+                ...prev,
+                {
+                    id: crypto.randomUUID(),
+                    role: "assistant",
+                    status: "confirmed",
+                    text: `Switched to ${selectedCycle.label}. New entries will be logged here.`,
                 },
             ]);
         }
-    }, [activeCycle]);
+    }, [selectedCycle]);
 
     useEffect(() => {
         bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -93,82 +114,129 @@ export default function ChatPage() {
         inputRef.current?.focus();
     }, []);
 
-    // ── Confirm a draft → save to DB ────────────────────────────────────────
-    const confirm = useCallback(
-        async (msgId: string) => {
-            if (confirmedIds.current.has(msgId) || confirmingIds.current.has(msgId)) return;
-            const msg = messagesRef.current.find(
-                (m): m is Extract<Msg, { role: "assistant" }> & { draft: PendingDraft } =>
-                    m.id === msgId && m.role === "assistant" && !!m.draft,
-            );
-            if (!msg?.draft) return;
+    // ── Helper: update a single draft status within a message ───────────────
+    const updateDraftStatus = useCallback((msgId: string, draftIdx: number, newStatus: DraftStatus) => {
+        setMessages((prev) =>
+            prev.map((m) => {
+                if (m.id !== msgId || m.role !== "assistant" || !m.draftStatuses) return m;
+                const updated = [...m.draftStatuses];
+                updated[draftIdx] = newStatus;
+                const allResolved = updated.every((s) => s === "confirmed" || s === "discarded");
+                return { ...m, draftStatuses: updated, status: allResolved ? "confirmed" as const : m.status };
+            }),
+        );
+    }, []);
 
-            confirmingIds.current.add(msgId);
+    // ── Confirm a single draft by index ─────────────────────────────────────
+    const confirmDraft = useCallback(
+        async (msgId: string, draftIdx: number) => {
+            const key = `${msgId}:${draftIdx}`;
+            if (confirmingKeys.current.has(key)) return;
+
+            const msg = messagesRef.current.find(
+                (m): m is Extract<Msg, { role: "assistant" }> =>
+                    m.id === msgId && m.role === "assistant",
+            );
+            const draft = msg?.drafts?.[draftIdx];
+            if (!draft || msg?.draftStatuses?.[draftIdx] !== "pending") return;
+
+            confirmingKeys.current.add(key);
             try {
-                await addMutation.mutateAsync(msg.draft as ExpenseCreateInput);
-                confirmedIds.current.add(msgId);
-                setMessages((prev) =>
-                    prev.map((m) =>
-                        m.id === msgId && m.role === "assistant" && m.draft
-                            ? { ...m, status: "confirmed" as const }
-                            : m,
-                    ),
-                );
+                await addMutation.mutateAsync({ ...draft, cycleId: effectiveCycleId } as ExpenseCreateInput);
+                updateDraftStatus(msgId, draftIdx, "confirmed");
             } catch {
-                confirmedIds.current.delete(msgId);
-                setMessages((prev) =>
-                    prev.map((m) =>
-                        m.id === msgId && m.role === "assistant" && m.draft
-                            ? { ...m, status: "pending" as const }
-                            : m,
-                    ),
-                );
+                // keep as pending on failure
             } finally {
-                confirmingIds.current.delete(msgId);
+                confirmingKeys.current.delete(key);
             }
         },
-        [addMutation],
+        [addMutation, updateDraftStatus, effectiveCycleId],
     );
 
-    const discard = (msgId: string) => {
-        const idx = messages.findIndex((m) => m.id === msgId);
-        const isLatest = idx === messages.length - 1;
-        const isInputEmpty = !input.trim();
+    // ── Confirm all pending drafts in a message ─────────────────────────────
+    const confirmAll = useCallback(
+        async (msgId: string) => {
+            const msg = messagesRef.current.find(
+                (m): m is Extract<Msg, { role: "assistant" }> =>
+                    m.id === msgId && m.role === "assistant",
+            );
+            if (!msg?.drafts || !msg?.draftStatuses) return;
 
-        if (idx > 0 && isLatest && isInputEmpty) {
-            const precedingMsg = messages[idx - 1];
-            if (precedingMsg && precedingMsg.role === "user") {
-                setInput(precedingMsg.text);
+            for (let i = 0; i < msg.drafts.length; i++) {
+                if (msg.draftStatuses[i] === "pending") {
+                    await confirmDraft(msgId, i);
+                }
             }
-        }
+        },
+        [confirmDraft],
+    );
 
-        setMessages((prev) =>
-            prev.map((m) => (m.id === msgId && m.role === "assistant" ? { ...m, status: "discarded" as const } : m)),
-        );
-        setTimeout(() => inputRef.current?.focus(), 50);
-    };
+    // ── Discard a single draft by index ─────────────────────────────────────
+    const discardDraft = useCallback(
+        (msgId: string, draftIdx: number) => {
+            updateDraftStatus(msgId, draftIdx, "discarded");
 
-    const openEditor = (msgId: string, draft: PendingDraft) => {
+            const idx = messages.findIndex((m) => m.id === msgId);
+            const isLatest = idx === messages.length - 1;
+            const msg = messages[idx];
+            if (
+                msg?.role === "assistant" &&
+                msg.drafts?.length === 1 &&
+                isLatest &&
+                !input.trim() &&
+                idx > 0
+            ) {
+                const precedingMsg = messages[idx - 1];
+                if (precedingMsg?.role === "user") setInput(precedingMsg.text);
+            }
+
+            setTimeout(() => inputRef.current?.focus(), 50);
+        },
+        [messages, input, updateDraftStatus],
+    );
+
+    const openEditor = (msgId: string, draft: PendingDraft, draftIdx: number) => {
         setEditorMsgId(msgId);
+        setEditorDraftIndex(draftIdx);
         setEditorInitial(draft);
         setEditorOpen(true);
     };
 
-    const onEditorClose = () => {
+    const onEditorClose = (saved?: boolean) => {
         setEditorOpen(false);
-        if (editorMsgId) {
-            const id = editorMsgId;
-            setMessages((prev) =>
-                prev.map((m) =>
-                    m.id === id && m.role === "assistant" && m.status === "pending"
-                        ? { ...m, status: "confirmed" as const }
-                        : m,
-                ),
-            );
-            confirmedIds.current.add(id);
+        if (saved && editorMsgId != null) {
+            updateDraftStatus(editorMsgId, editorDraftIndex, "confirmed");
         }
         setEditorMsgId(null);
         setEditorInitial(null);
+    };
+
+    // ── Build a PendingDraft from an AI parse result ────────────────────────
+    const buildDraft = (result: any, fallbackText: string): PendingDraft => {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const extractedType: string = result.payment?.type || "upi";
+        let matchedMethodId = result.payment?.methodId || undefined;
+        if (!matchedMethodId && !result.newPaymentMethod) {
+            matchedMethodId = paymentMethods.find((m) => m.type === extractedType)?.id;
+        }
+
+        return {
+            amount: result.amount || 0,
+            note: result.note || fallbackText,
+            categoryCode: result.categoryCode || categories[0]?.code || "misc",
+            subCategoryCode: result.subCategoryCode || undefined,
+            date: result.date || todayStr,
+            payment: {
+                type: extractedType,
+                methodId: matchedMethodId,
+                cardName: result.payment?.cardName || undefined,
+            },
+            comment: result.comment || undefined,
+            split: result.split || undefined,
+            _newPaymentMethod: result.newPaymentMethod || null,
+            _newSubCategoryName: result.newSubCategoryName || null,
+            _correctedInput: result.correctedInput || null,
+        };
     };
 
     // ── Send message to API ─────────────────────────────────────────────────
@@ -184,7 +252,7 @@ export default function ChatPage() {
             const response = await fetch("/api/chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ message: text }),
+                body: JSON.stringify({ message: text, cycleId: effectiveCycleId }),
             });
 
             if (!response.ok) {
@@ -192,43 +260,32 @@ export default function ChatPage() {
             }
 
             const data = (await response.json()) as any;
-            const result = data.result;
+            const results: any[] = data.results ?? [];
+            const clarification: string | undefined = data.clarification;
 
-            if (result.clarification) {
+            if (results.length === 0 && clarification) {
                 setMessages((m) => [
                     ...m,
-                    { id: crypto.randomUUID(), role: "assistant", status: "confirmed", text: result.clarification },
+                    { id: crypto.randomUUID(), role: "assistant", status: "confirmed", text: clarification },
                 ]);
             } else {
-                const todayStr = new Date().toISOString().slice(0, 10);
-                const extractedType: string = result.payment?.type || "upi";
-                let matchedMethodId = result.payment?.methodId || undefined;
-                // If it's a new payment method, DO NOT fallback to an existing method of this type.
-                if (!matchedMethodId && !result.newPaymentMethod) {
-                    matchedMethodId = paymentMethods.find((m) => m.type === extractedType)?.id;
-                }
-
-                const draft: PendingDraft = {
-                    amount: result.amount || 0,
-                    note: result.note || text,
-                    categoryCode: result.categoryCode || categories[0]?.code || "misc",
-                    subCategoryCode: result.subCategoryCode || undefined,
-                    date: result.date || todayStr,
-                    payment: {
-                        type: extractedType,
-                        methodId: matchedMethodId,
-                        cardName: result.payment?.cardName || undefined,
-                    },
-                    comment: result.comment || undefined,
-                    split: result.split || undefined,
-                    _newPaymentMethod: result.newPaymentMethod || null,
-                    _newSubCategoryName: result.newSubCategoryName || null,
-                    _correctedInput: result.correctedInput || null,
-                };
+                const drafts = results.map((r) => buildDraft(r, text));
+                const draftStatuses: DraftStatus[] = drafts.map(() => "pending");
+                const summaryText =
+                    drafts.length === 1
+                        ? "Got it — is this right?"
+                        : `Got it — ${drafts.length} entries parsed. Review below.`;
 
                 setMessages((m) => [
                     ...m,
-                    { id: crypto.randomUUID(), role: "assistant", status: "pending", text: "Got it — is this right?", draft },
+                    {
+                        id: crypto.randomUUID(),
+                        role: "assistant",
+                        status: "pending",
+                        text: clarification ? `${summaryText}\n\n${clarification}` : summaryText,
+                        drafts,
+                        draftStatuses,
+                    },
                 ]);
             }
         } catch (err) {
@@ -265,10 +322,20 @@ export default function ChatPage() {
     return (
         <div className="flex flex-col h-[calc(100vh-0px)] md:h-screen">
             <header className="border-b-2 border-ink px-6 md:px-10 py-6">
-                <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-mute">№ 001 — capture</div>
+                <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-mute">No 001 — capture</div>
                 <h1 className="mt-1 font-serif text-4xl md:text-5xl leading-[0.95] tracking-tight">
                     What did you <span className="italic">spend?</span>
                 </h1>
+                {cycles && cycles.length > 0 && effectiveCycleId && (
+                    <div className="mt-3">
+                        <CycleSwitcher
+                            cycles={cycles}
+                            selectedCycleId={effectiveCycleId}
+                            onSelect={setSelectedCycleId}
+                            compact
+                        />
+                    </div>
+                )}
             </header>
 
             <div className="flex-1 overflow-y-auto px-6 md:px-10 py-8">
@@ -280,10 +347,11 @@ export default function ChatPage() {
                             <AssistantBubble
                                 key={m.id}
                                 msg={m}
-                                isEditing={editorOpen && editorMsgId === m.id}
-                                onConfirm={() => confirm(m.id)}
-                                onDiscard={() => discard(m.id)}
-                                onEdit={() => m.draft && openEditor(m.id, m.draft)}
+                                editingDraftIndex={editorOpen && editorMsgId === m.id ? editorDraftIndex : undefined}
+                                onConfirmDraft={(idx) => confirmDraft(m.id, idx)}
+                                onDiscardDraft={(idx) => discardDraft(m.id, idx)}
+                                onEditDraft={(idx) => m.drafts?.[idx] && openEditor(m.id, m.drafts[idx], idx)}
+                                onConfirmAll={() => confirmAll(m.id)}
                             />
                         ),
                     )}

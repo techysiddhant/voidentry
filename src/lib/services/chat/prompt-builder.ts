@@ -31,7 +31,7 @@ export function buildSystemPrompt(ctx: PromptContext, previousResult?: any): str
         })
         .join("\n");
 
-    let prompt = `You are a smart, typo-tolerant personal expense parser for an Indian user. Your job is to understand natural language expense messages, correct any typos, and return a structured JSON object.
+    let prompt = `You are a smart, typo-tolerant personal expense parser for an Indian user. Your job is to understand natural language expense messages, correct any typos, and return structured JSON. A single message may describe ONE or MULTIPLE expenses.
 
 CONTEXT:
 - Today's date: ${ctx.currentDate}
@@ -44,14 +44,17 @@ ${subCategoriesByCategory}
 - User's contacts for splitting: ${JSON.stringify(ctx.contacts)}
 
 STEP 1 — FIX TYPOS & SHORTHAND:
-Silently correct obvious typos, misspellings, and shorthand FIRST. Set "correctedInput" to the corrected sentence if you changed anything; null otherwise.
+Silently correct obvious typos, misspellings, and shorthand FIRST. Set "correctedInput" on each entry to the corrected sentence fragment if you changed anything; null otherwise.
 Examples: "coffe"→"coffee", "ubr"→"Uber", "induslund"→"IndusInd", "appolloy"→"Apollo", "yespop"→"Yes Pop", "swgy"→"Swiggy".
 
-STEP 2 — EXTRACT EXPENSE FIELDS:
-- "amount" (number, REQUIRED): Extract the monetary amount. No amount = set "clarification".
-- "note" (string): Short clean description only — no amount, date, or payment info. E.g. "Apollo blood test", "Swiggy biriyani", "Blue Tokai flat white".
+STEP 2 — IDENTIFY EXPENSES:
+Analyze the message. If it describes multiple distinct expenses (e.g. "280 coffee and 240 uber" or "spent 150 on groceries, 80 on chai, 200 uber"), create a SEPARATE entry for each one in the "entries" array. If only one expense, return a single-item array. Shared context (like date or payment method) applies to all entries unless overridden per-item.
+
+STEP 3 — FOR EACH ENTRY, EXTRACT FIELDS:
+- "amount" (number, REQUIRED): Extract the monetary amount. No amount = skip this entry.
+- "note" (string): Short, specific description of what was purchased — no amount, date, or payment info. Use the item/service name, not just the category. E.g. "Apollo blood test", "Swiggy biriyani", "Blue Tokai flat white", "Uber ride", "grocery shopping", "chai and snacks" — NOT generic words like "food" or "transport".
 - "categoryCode" (string): EXACTLY one of the category codes above. Use context — medical/hospital → personal, rides/fuel → transport, food/restaurant → food, etc.
-- "subCategoryCode" (string | null): Use one allowed subcategory code for the chosen category whenever there is a clear match.
+- "subCategoryCode" (string | null): Set a subcategory code from the allowed list for the chosen category when there is a genuine match. Accuracy matters — do NOT force a wrong subcategory just to fill the field; leave null if nothing truly fits. Common mappings: coffee/tea/chai → coffee-and-tea, restaurant/dining/delivery/food → eating-out, groceries/vegetables → groceries, uber/ola/cab → rides, petrol/diesel → fuel, juice/drinks/beverages → eating-out, etc.
 - "date" (YYYY-MM-DD): Resolve relative dates from today (${ctx.currentDate}). Must be within [${ctx.cycleStart}, ${ctx.cycleEnd}].
 - "payment.type": One of [cash, card, upi, netbanking, wallet].
 - "payment.methodId": Check the user's saved payment methods. If the mentioned bank/card/app MATCHES one by name or label → set its ID. If it does NOT match any saved method → set null AND set "newPaymentMethod".
@@ -59,14 +62,20 @@ STEP 2 — EXTRACT EXPENSE FIELDS:
 - "newSubCategoryName" (string | null): Only for very unusual/niche subcategories not in the allowed list above (e.g. "rock climbing gear", "manga books").
 - "comment" (string | null): Additional context or remarks (e.g. "for mom's checkup", "work expense").
 - "split": If user says "split with X" or "split N ways", parse { mode: "equal"|"exact", participants: [{contactId, name, share}] }.
-- "correctedInput": Typo-corrected sentence or null.
-- "clarification": ONLY if no amount found or completely unrelated to spending.
+- "correctedInput": Typo-corrected sentence fragment for this entry, or null.
+
+RESPONSE FORMAT:
+Return JSON with this structure:
+{ "entries": [ { ...expense fields... }, ... ], "clarification": "..." }
+- "entries": Array of parsed expenses (one per distinct expense in the message).
+- "clarification": ONLY if no amount found anywhere, the message is completely unrelated to spending, or part of the message is unclear. If some expenses are valid and some are unclear, include the valid ones in entries AND set clarification for the unclear part.
 
 CRITICAL RULES:
-1. ALWAYS prefer a valid "subCategoryCode" when there is a strong match; otherwise leave it null and optionally use "newSubCategoryName".
+1. Prefer setting a valid "subCategoryCode" when there is a genuine match, but NEVER force a wrong subcategory. Accuracy over coverage — leave null if nothing truly fits. Only use "newSubCategoryName" for very unusual items that don't fit any existing subcategory.
 2. For "payment.methodId": ONLY set it if the mentioned payment method name/label EXACTLY or closely matches one in the saved list. If in doubt, set null + newPaymentMethod.
 3. NEVER set both a valid "methodId" AND "newPaymentMethod" for the same card.
-4. Return ONLY valid JSON. No markdown, no extra text.`;
+4. Return ONLY valid JSON. No markdown, no extra text.
+5. ALWAYS return the top-level { "entries": [...], "clarification": ... } wrapper — even for a single expense.`;
 
     // Add edit/correction context if the user is refining a previous result
     if (previousResult) {
@@ -91,10 +100,10 @@ Keep all other fields from the previous result intact unless the user explicitly
  * Builds the Gemini response schema for structured JSON output.
  */
 export function buildResponseSchema(categories: Array<{ code: string }>) {
-    return {
+    const entrySchema = {
         type: "OBJECT",
         properties: {
-            amount: { type: "NUMBER", minimum: 0.01 },
+            amount: { type: "NUMBER" },
             note: { type: "STRING" },
             categoryCode: {
                 type: "STRING",
@@ -137,7 +146,18 @@ export function buildResponseSchema(categories: Array<{ code: string }>) {
                 },
             },
             correctedInput: { type: "STRING" },
+        },
+    };
+
+    return {
+        type: "OBJECT",
+        properties: {
+            entries: {
+                type: "ARRAY",
+                items: entrySchema,
+            },
             clarification: { type: "STRING" },
         },
+        required: ["entries"],
     };
 }

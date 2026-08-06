@@ -33,4 +33,5 @@ const chatParseResultSchema = z.object({
 export const chatInputSchema = z.object({
     message: z.string().trim().min(1, "Message is required").max(1000),
     previousResult: chatParseResultSchema.optional().nullable(),
+    cycleId: z.string().optional(),
 });

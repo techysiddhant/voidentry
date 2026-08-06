@@ -1,7 +1,7 @@
 // ─── Chat Result Sanitizer ─────────────────────────────────────────────────────
 // Validates and fixes common AI mistakes regardless of model quality.
 
-import type { ChatParseResult } from "@/types/chat";
+import type { ChatParseResult, ChatMultiResult } from "@/types/chat";
 
 export interface SanitizerContext {
     categories: Array<{ code: string; name: string }>;
@@ -74,6 +74,22 @@ export function sanitizeResult(result: ChatParseResult, ctx: SanitizerContext): 
     }
 
     return result;
+}
+
+export function sanitizeResults(multi: ChatMultiResult, ctx: SanitizerContext): ChatMultiResult {
+    const processed = multi.entries.map((entry) => sanitizeResult(entry, ctx));
+    const sanitized = processed.filter((entry) => !entry.clarification);
+    const droppedCount = processed.length - sanitized.length;
+
+    let clarification = multi.clarification;
+    if (sanitized.length === 0) {
+        clarification = clarification ?? "I couldn't parse any valid expenses from that message.";
+    } else if (droppedCount > 0) {
+        const dropped = `${droppedCount} entr${droppedCount === 1 ? "y was" : "ies were"} unclear and skipped.`;
+        clarification = clarification ? `${clarification} ${dropped}` : dropped;
+    }
+
+    return { entries: sanitized, clarification };
 }
 
 // ─── Known Indian Payment Methods ─────────────────────────────────────────────

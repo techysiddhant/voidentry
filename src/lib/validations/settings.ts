@@ -66,6 +66,7 @@ export const expenseInputSchema = z.object({
     }),
     comment: z.string().trim().max(500).optional().nullable(),
     split: splitSchema.optional().nullable(),
+    cycleId: z.string().optional(),
     _newPaymentMethod: z.object({
         type: z.string().min(1),
         label: z.string().trim().min(1).max(100),

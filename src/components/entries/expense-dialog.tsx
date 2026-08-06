@@ -13,8 +13,9 @@ import toast from "react-hot-toast";
 
 type Props = {
     open: boolean;
-    onClose: () => void;
+    onClose: (saved?: boolean) => void;
     editing?: Expense | null;
+    cycleId?: string;
     initial?: (Partial<ExpenseInput> & {
         _newPaymentMethod?: { type: PaymentType; label: string } | null;
         _newSubCategoryName?: string | null;
@@ -28,7 +29,7 @@ function todayISO() {
     return `${date.getFullYear()}-${month}-${day}`;
 }
 
-export function ExpenseDialog({ open, onClose, editing, initial }: Props) {
+export function ExpenseDialog({ open, onClose, editing, cycleId, initial }: Props) {
     const queryClient = useQueryClient();
 
     // 1. Fetch settings
@@ -69,7 +70,7 @@ export function ExpenseDialog({ open, onClose, editing, initial }: Props) {
             queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.ENTRIES] });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.SETTINGS });
             toast.success("Entry added.");
-            onClose();
+            onClose(true);
         },
         onError: (err: any) => {
             const msg = err.response?.data?.error || "Failed to add entry.";
@@ -84,7 +85,7 @@ export function ExpenseDialog({ open, onClose, editing, initial }: Props) {
             queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.ENTRIES] });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.SETTINGS });
             toast.success("Entry updated.");
-            onClose();
+            onClose(true);
         },
         onError: (err: any) => {
             const msg = err.response?.data?.error || "Failed to update entry.";
@@ -229,6 +230,22 @@ export function ExpenseDialog({ open, onClose, editing, initial }: Props) {
 
     // Build split + validation
     const equalShare = splitIds.length > 0 ? amt / splitIds.length : 0;
+    const othersSum = splitIds
+        .filter((id) => id !== "you")
+        .reduce((s, id) => s + (parseFloat(exactShares[id] || "0") || 0), 0);
+    const remainingShare = +(amt - othersSum).toFixed(2);
+    const yourShare = Math.max(remainingShare, 0);
+
+    useEffect(() => {
+        if (splitMode !== "exact" || !splitIds.includes("you")) return;
+        setExactShares((prev) => {
+            const current = prev["you"];
+            const next = yourShare.toString();
+            if (current === next) return prev;
+            return { ...prev, you: next };
+        });
+    }, [yourShare, splitMode, splitIds]);
+
     const exactSum = splitIds.reduce((s, id) => s + (parseFloat(exactShares[id] || "0") || 0), 0);
     const splitValid = !splitOn ? true : splitMode === "equal"
         ? splitIds.length >= 2 && amt > 0
@@ -280,6 +297,7 @@ export function ExpenseDialog({ open, onClose, editing, initial }: Props) {
             },
             comment: comment.trim() || undefined,
             split,
+            cycleId: editing ? undefined : cycleId,
             _newPaymentMethod: !methodId && newMethodData && newMethodData.type === payType ? newMethodData : undefined,
             _newSubCategoryName: !subCategoryCode && newSubCategoryName ? newSubCategoryName : undefined,
         };
@@ -300,14 +318,14 @@ export function ExpenseDialog({ open, onClose, editing, initial }: Props) {
 
     if (isSettingsLoading || !settings) {
         return (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 overflow-y-auto" onClick={onClose}>
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 overflow-y-auto" onClick={() => onClose()}>
                 <div
                     className="brutal-border brutal-shadow bg-paper w-full max-w-lg my-8"
                     onClick={(e) => e.stopPropagation()}
                 >
                     <div className="flex items-center justify-between border-b-2 border-ink px-5 py-3">
                         <div className="font-mono text-xs uppercase tracking-widest">{editing ? "edit entry" : "new entry"}</div>
-                        <button onClick={onClose} className="brutal-border bg-paper h-7 w-7 flex items-center justify-center" aria-label="Close">
+                        <button onClick={() => onClose()} className="brutal-border bg-paper h-7 w-7 flex items-center justify-center" aria-label="Close">
                             <X className="h-3.5 w-3.5" />
                         </button>
                     </div>
@@ -323,14 +341,14 @@ export function ExpenseDialog({ open, onClose, editing, initial }: Props) {
     const placeholderLabel = selectedPmType?.name ?? payType;
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 overflow-y-auto" onClick={onClose}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 overflow-y-auto" onClick={() => onClose()}>
             <div
                 className="brutal-border brutal-shadow bg-paper w-full max-w-lg my-8"
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="flex items-center justify-between border-b-2 border-ink px-5 py-3">
                     <div className="font-mono text-xs uppercase tracking-widest">{editing ? "edit entry" : "new entry"}</div>
-                    <button onClick={onClose} className="brutal-border bg-paper h-7 w-7 flex items-center justify-center" aria-label="Close">
+                    <button onClick={() => onClose()} className="brutal-border bg-paper h-7 w-7 flex items-center justify-center" aria-label="Close">
                         <X className="h-3.5 w-3.5" />
                     </button>
                 </div>
@@ -692,7 +710,7 @@ export function ExpenseDialog({ open, onClose, editing, initial }: Props) {
 
                                 {splitMode === "exact" && splitIds.length >= 2 && (
                                     <div className="space-y-1.5">
-                                        {splitIds.map((id) => {
+                                        {splitIds.filter((id) => id !== "you").map((id) => {
                                             const c = contacts.find((x) => x.id === id);
                                             if (!c) return null;
                                             return (
@@ -713,6 +731,21 @@ export function ExpenseDialog({ open, onClose, editing, initial }: Props) {
                                                 </div>
                                             );
                                         })}
+                                        {splitIds.includes("you") && (
+                                            <div className="flex items-center gap-2">
+                                                <span className="font-mono text-xs w-24 truncate font-bold">You</span>
+                                                <div className={`flex items-center brutal-border flex-1 ${remainingShare < 0 ? "bg-pink/20" : "bg-secondary/50"}`}>
+                                                    <span className="px-2 py-1 font-mono text-xs border-r-2 border-ink">₹</span>
+                                                    <input
+                                                        inputMode="decimal"
+                                                        value={yourShare}
+                                                        readOnly
+                                                        tabIndex={-1}
+                                                        className="w-full bg-transparent px-2 py-1 font-mono text-sm focus:outline-none text-mute cursor-default"
+                                                    />
+                                                </div>
+                                            </div>
+                                        )}
                                         <div className={`font-mono text-[11px] ${Math.abs(exactSum - amt) < 0.01 ? "text-teal" : "text-pink"}`}>
                                             sum {formatMoney(exactSum)} / {formatMoney(amt)}
                                         </div>
@@ -743,7 +776,7 @@ export function ExpenseDialog({ open, onClose, editing, initial }: Props) {
                     )}
                     <div className="flex items-center gap-2">
                         <button
-                            onClick={onClose}
+                            onClick={() => onClose()}
                             className="brutal-border brutal-press bg-paper px-3 py-2 font-mono text-[11px] font-bold uppercase tracking-widest"
                         >
                             Cancel
