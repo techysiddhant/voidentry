@@ -1,10 +1,10 @@
 import { and, eq, isNull, or, lt, desc, inArray, like, gte, lte, isNotNull, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { expense, expenseSplitParticipant, category, subCategory, paymentMethod } from "@/db/schema";
+import { expense, expenseSplitParticipant, category, subCategory, paymentMethod, settlement } from "@/db/schema";
 import { formatExpenseRow } from "@/lib/db/formatters/expense";
 import { ApiError } from "@/lib/utils/api-error";
 import type { CatalogCategory, CatalogSubCategory } from "@/types/catalog";
-import type { SplitParticipant } from "@/types/split";
+import type { SplitParticipant, Settlement } from "@/types/split";
 import type { PaginatedResponse, ExpenseWithRelations } from "@/types/expense";
 
 // ─── Cursor Helpers ──────────────────────────────────────────────────────────
@@ -112,16 +112,39 @@ async function buildSplitsMap(
     const map = new Map<string, SplitParticipant[]>();
     if (expenseIds.length === 0) return map;
 
-    const rows = await db
+    const participantRows = await db
         .select()
         .from(expenseSplitParticipant)
         .where(inArray(expenseSplitParticipant.expenseId, expenseIds));
 
-    for (const row of rows) {
+    if (participantRows.length === 0) return map;
+
+    const participantIds = participantRows.map((r) => r.id);
+    const settlementRows = await db
+        .select()
+        .from(settlement)
+        .where(inArray(settlement.participantId, participantIds));
+
+    const settlementsById = new Map<string, Settlement[]>();
+    for (const s of settlementRows) {
+        const list = settlementsById.get(s.participantId) ?? [];
+        list.push({
+            id: s.id,
+            amount: s.amount / 100,
+            method: s.method ?? undefined,
+            date: s.date,
+            note: s.note ?? undefined,
+        });
+        settlementsById.set(s.participantId, list);
+    }
+
+    for (const row of participantRows) {
         const list = map.get(row.expenseId) ?? [];
         list.push({
+            participantId: row.id,
             contactId: row.contactId || "you",
             share: row.share / 100,
+            settlements: settlementsById.get(row.id),
         });
         map.set(row.expenseId, list);
     }
