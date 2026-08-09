@@ -200,3 +200,15 @@ export const expenseSplitParticipant = sqliteTable("expense_split_participant", 
     contactId: text("contact_id").references(() => contact.id, { onDelete: "cascade" }), // null = "you"
     share: integer("share").notNull(), // share in paise/cents
 });
+
+export const settlement = sqliteTable("settlement", {
+    id: text("id").primaryKey().$defaultFn(() => uuidv7()),
+    participantId: text("participant_id").notNull().references(() => expenseSplitParticipant.id, { onDelete: "cascade" }),
+    amount: integer("amount").notNull(), // paise/cents
+    method: text("method"),
+    date: text("date").notNull(), // YYYY-MM-DD
+    note: text("note"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).$defaultFn(() => new Date()).notNull(),
+}, (table) => ({
+    participantIndex: index("settlement_participant_idx").on(table.participantId),
+}));

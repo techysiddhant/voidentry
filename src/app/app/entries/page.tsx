@@ -85,6 +85,7 @@ export default function EntriesPage() {
         mutationFn: entriesApi.removeEntry,
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.ENTRIES] });
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.SPLITS });
             toast.success("Entry deleted.");
         },
         onError: (err: any) => {

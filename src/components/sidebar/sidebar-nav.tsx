@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { MessageSquare, ListOrdered, CalendarRange, Settings, BarChart3 } from "lucide-react";
+import { MessageSquare, ListOrdered, CalendarRange, Settings, BarChart3, HandCoins } from "lucide-react";
 import {
     SidebarGroup,
     SidebarMenu,
@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/tooltip";
 
 const NAV: {
-    to: "/app" | "/app/entries" | "/app/insights" | "/app/cycles" | "/app/settings";
+    to: "/app" | "/app/entries" | "/app/insights" | "/app/cycles" | "/app/splits" | "/app/settings";
     label: string;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     icon: any;
@@ -26,6 +26,7 @@ const NAV: {
         { to: "/app/entries", label: "Entries", icon: ListOrdered },
         // { to: "/app/insights", label: "Insights", icon: BarChart3 },
         { to: "/app/cycles", label: "Cycles", icon: CalendarRange },
+        { to: "/app/splits", label: "Splits", icon: HandCoins },
         { to: "/app/settings", label: "Settings", icon: Settings },
     ];
 

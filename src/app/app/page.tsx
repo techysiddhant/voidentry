@@ -51,6 +51,7 @@ export default function ChatPage() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.ENTRIES] });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.SETTINGS });
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.SPLITS });
         },
         onError: (err: any) => {
             const msg = err.response?.data?.error || "Failed to save entry.";

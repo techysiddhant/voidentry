@@ -55,3 +55,53 @@ export function todayDayIndex(cycle: Cycle) {
 function isoFromDate(d: Date) {
     return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString().slice(0, 10);
 }
+
+import type { SplitParticipant, ContactBalance, UnsettledSplit, SplitStatus } from "@/types/split";
+
+export function splitBalances(expenses: Expense[]) {
+    const perContact = new Map<string, ContactBalance>();
+    let totalOwed = 0;
+    let totalPaid = 0;
+    for (const e of expenses) {
+        if (!e.split) continue;
+        for (const p of e.split.participants) {
+            if (p.contactId === "you") continue;
+            const paid = (p.settlements ?? []).reduce((s, x) => s + x.amount, 0);
+            const cur = perContact.get(p.contactId) ?? { owed: 0, paid: 0, outstanding: 0 };
+            cur.owed += p.share;
+            cur.paid += paid;
+            cur.outstanding = Math.max(0, cur.owed - cur.paid);
+            perContact.set(p.contactId, cur);
+            totalOwed += p.share;
+            totalPaid += paid;
+        }
+    }
+    return {
+        perContact,
+        totalOwed,
+        totalPaid,
+        totalOutstanding: Math.max(0, totalOwed - totalPaid),
+    };
+}
+
+export function unsettledSplits(expenses: Expense[], contactId?: string): UnsettledSplit[] {
+    const out: UnsettledSplit[] = [];
+    for (const e of expenses) {
+        if (!e.split) continue;
+        for (const p of e.split.participants) {
+            if (p.contactId === "you") continue;
+            if (contactId && p.contactId !== contactId) continue;
+            const paid = (p.settlements ?? []).reduce((s, x) => s + x.amount, 0);
+            const outstanding = Math.round(Math.max(0, p.share - paid) * 100) / 100;
+            if (outstanding > 0) out.push({ expense: e, participant: p, paid, outstanding });
+        }
+    }
+    return out.sort((a, b) => (a.expense.date < b.expense.date ? -1 : a.expense.date > b.expense.date ? 1 : 0));
+}
+
+export function participantStatus(p: SplitParticipant): { paid: number; outstanding: number; status: SplitStatus } {
+    const paid = (p.settlements ?? []).reduce((s, x) => s + x.amount, 0);
+    const outstanding = Math.round(Math.max(0, p.share - paid) * 100) / 100;
+    const status: SplitStatus = outstanding === 0 ? "settled" : paid > 0 ? "partial" : "unpaid";
+    return { paid, outstanding, status };
+}
