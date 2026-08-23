@@ -5,9 +5,11 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Users, X, Check, Trash2, Loader2 } from "lucide-react";
 import { formatMoney } from "@/lib/utils";
 import { splitBalances, participantStatus } from "@/lib/insights";
+import { ChevronDown } from "lucide-react";
 import { entriesApi } from "@/lib/api/entries";
 import { settlementsApi } from "@/lib/api/settlements";
 import { settingsApi } from "@/lib/api/settings";
+import { cyclesApi } from "@/lib/api/cycles";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import type { Expense, PaginatedResponse } from "@/types/expense";
 
@@ -37,6 +39,13 @@ export default function SplitsPage() {
         queryFn: () => settingsApi.getSettings(),
     });
 
+    const { data: cycles } = useQuery({
+        queryKey: QUERY_KEYS.CYCLES,
+        queryFn: cyclesApi.getCycles,
+    });
+
+    const [filterCycleId, setFilterCycleId] = useState<string>("");
+
     const settleAllMutation = useMutation({
         mutationFn: settlementsApi.settleAll,
         onSuccess: () => {
@@ -47,9 +56,14 @@ export default function SplitsPage() {
 
     const contacts = settingsData?.contacts ?? [];
 
+    const filteredExpenses = useMemo(
+        () => filterCycleId ? expenses.filter((e) => e.cycleId === filterCycleId) : expenses,
+        [expenses, filterCycleId],
+    );
+
     const { perContact, totalOutstanding, totalPaid, totalOwed } = useMemo(
-        () => splitBalances(expenses),
-        [expenses],
+        () => splitBalances(filteredExpenses),
+        [filteredExpenses],
     );
 
     const contactRows = useMemo(
@@ -85,8 +99,23 @@ export default function SplitsPage() {
                     <h1 className="mt-1 font-serif text-4xl md:text-5xl leading-[0.95] tracking-tight">
                         Who owes <span className="italic">what.</span>
                     </h1>
-                    <div className="mt-2 font-mono text-xs text-mute">
-                        Settlements apply oldest-first
+                    <div className="mt-2 flex items-center gap-3">
+                        <span className="font-mono text-xs text-mute">Settlements apply oldest-first</span>
+                        {cycles && cycles.length > 0 && (
+                            <div className="relative inline-flex items-center">
+                                <select
+                                    value={filterCycleId}
+                                    onChange={(e) => setFilterCycleId(e.target.value)}
+                                    className="brutal-border bg-paper pl-2 pr-7 py-1 font-mono text-[11px] uppercase tracking-widest appearance-none cursor-pointer focus:outline-none"
+                                >
+                                    <option value="">All cycles</option>
+                                    {cycles.map((c) => (
+                                        <option key={c.id} value={c.id}>{c.label}</option>
+                                    ))}
+                                </select>
+                                <ChevronDown className="h-3 w-3 text-mute absolute right-1.5 pointer-events-none" />
+                            </div>
+                        )}
                     </div>
                 </div>
                 <div className="text-right">
@@ -148,9 +177,9 @@ export default function SplitsPage() {
                             outstanding={active.outstanding}
                             paid={active.paid}
                             owed={active.owed}
-                            expenses={expenses}
+                            expenses={filteredExpenses}
                             paymentMethodTypes={settingsData?.paymentMethodTypes ?? []}
-                            onSettleAll={(method) => settleAllMutation.mutate({ contactId: active.id, method })}
+                            onSettleAll={(method) => settleAllMutation.mutate({ contactId: active.id, method, cycleId: filterCycleId || undefined })}
                             settling={settleAllMutation.isPending}
                         />
                     ) : null}

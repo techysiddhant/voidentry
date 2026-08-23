@@ -106,6 +106,15 @@ export async function settleAllForContact(opts: {
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
+    const conditions = [
+        eq(expenseSplitParticipant.contactId, input.contactId),
+        eq(expense.userId, userId),
+        isNull(expense.deletedAt),
+    ];
+    if (input.cycleId !== undefined) {
+        conditions.push(eq(expense.cycleId, input.cycleId));
+    }
+
     const participants = await db
         .select({
             participantId: expenseSplitParticipant.id,
@@ -117,13 +126,7 @@ export async function settleAllForContact(opts: {
         })
         .from(expenseSplitParticipant)
         .innerJoin(expense, eq(expenseSplitParticipant.expenseId, expense.id))
-        .where(
-            and(
-                eq(expenseSplitParticipant.contactId, input.contactId),
-                eq(expense.userId, userId),
-                isNull(expense.deletedAt),
-            ),
-        );
+        .where(and(...conditions));
 
     const inserts = participants
         .filter((p) => p.share - p.settled > 0)

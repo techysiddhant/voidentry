@@ -13,6 +13,7 @@ interface DraftCardProps {
     status: "pending" | "confirmed" | "discarded";
     isEditing?: boolean;
     disableAutoConfirm?: boolean;
+    cycleName?: string;
     onConfirm: () => void;
     onDiscard: () => void;
     onEdit: () => void;
@@ -26,6 +27,7 @@ export function DraftCard({
     status,
     isEditing,
     disableAutoConfirm,
+    cycleName,
     onConfirm,
     onDiscard,
     onEdit,
@@ -138,6 +140,33 @@ export function DraftCard({
                     )}
                     {status === "discarded" && <span className="ml-auto">discarded</span>}
                 </div>
+
+                {/* Cycle badge */}
+                {cycleName && (
+                    <div className="mt-2 font-mono text-[10px] uppercase tracking-widest text-mute">
+                        Cycle: <span className="text-ink font-bold">{cycleName}</span>
+                    </div>
+                )}
+
+                {/* Split participants */}
+                {draft.split && draft.split.participants.length > 0 && (
+                    <div className="mt-2 brutal-border bg-secondary p-2.5 space-y-1.5">
+                        <div className="font-mono text-[10px] uppercase tracking-widest text-mute flex items-center gap-1">
+                            <Users className="h-3 w-3" /> Split — {draft.split.mode}
+                        </div>
+                        {draft.split.participants.map((p, i) => {
+                            const contact = p.contactId === "you"
+                                ? { name: "You" }
+                                : settings?.contacts?.find((c) => c.id === p.contactId);
+                            return (
+                                <div key={i} className="flex items-center justify-between font-mono text-[11px]">
+                                    <span className="truncate">{contact?.name ?? p.contactId}</span>
+                                    <span className="tabular-nums font-bold shrink-0 ml-2">{formatMoney(p.share)}</span>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
 
                 {/* Comment */}
                 {draft.comment && (

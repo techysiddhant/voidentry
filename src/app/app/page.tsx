@@ -67,6 +67,7 @@ export default function ChatPage() {
     const [editorMsgId, setEditorMsgId] = useState<string | null>(null);
     const [editorDraftIndex, setEditorDraftIndex] = useState<number>(0);
     const [editorInitial, setEditorInitial] = useState<PendingDraft | null>(null);
+    const [editorCycleId, setEditorCycleId] = useState<string | undefined>();
     const bottomRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const messagesRef = useRef(messages);
@@ -143,7 +144,8 @@ export default function ChatPage() {
 
             confirmingKeys.current.add(key);
             try {
-                await addMutation.mutateAsync({ ...draft, cycleId: effectiveCycleId } as ExpenseCreateInput);
+                const cycleId = msg.cycleId ?? effectiveCycleId;
+                await addMutation.mutateAsync({ ...draft, cycleId } as ExpenseCreateInput);
                 updateDraftStatus(msgId, draftIdx, "confirmed");
             } catch {
                 // keep as pending on failure
@@ -197,9 +199,13 @@ export default function ChatPage() {
     );
 
     const openEditor = (msgId: string, draft: PendingDraft, draftIdx: number) => {
+        const msg = messagesRef.current.find(
+            (m): m is Extract<Msg, { role: "assistant" }> => m.id === msgId && m.role === "assistant",
+        );
         setEditorMsgId(msgId);
         setEditorDraftIndex(draftIdx);
         setEditorInitial(draft);
+        setEditorCycleId(msg?.cycleId ?? effectiveCycleId ?? undefined);
         setEditorOpen(true);
     };
 
@@ -210,6 +216,7 @@ export default function ChatPage() {
         }
         setEditorMsgId(null);
         setEditorInitial(null);
+        setEditorCycleId(undefined);
     };
 
     // ── Build a PendingDraft from an AI parse result ────────────────────────
@@ -286,6 +293,8 @@ export default function ChatPage() {
                         text: clarification ? `${summaryText}\n\n${clarification}` : summaryText,
                         drafts,
                         draftStatuses,
+                        cycleId: effectiveCycleId ?? undefined,
+                        cycleName: selectedCycle?.label,
                     },
                 ]);
             }
@@ -349,6 +358,7 @@ export default function ChatPage() {
                                 key={m.id}
                                 msg={m}
                                 editingDraftIndex={editorOpen && editorMsgId === m.id ? editorDraftIndex : undefined}
+                                cycleName={m.cycleName}
                                 onConfirmDraft={(idx) => confirmDraft(m.id, idx)}
                                 onDiscardDraft={(idx) => discardDraft(m.id, idx)}
                                 onEditDraft={(idx) => m.drafts?.[idx] && openEditor(m.id, m.drafts[idx], idx)}
@@ -398,7 +408,7 @@ export default function ChatPage() {
                 </div>
             </div>
 
-            <ExpenseDialog open={editorOpen} onClose={onEditorClose} initial={editorInitial} />
+            <ExpenseDialog open={editorOpen} onClose={onEditorClose} initial={editorInitial} cycleId={editorCycleId} />
         </div>
     );
 }

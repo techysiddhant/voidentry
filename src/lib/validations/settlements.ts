@@ -17,6 +17,7 @@ export type CreateSettlementInput = z.infer<typeof createSettlementSchema>;
 export const settleAllForContactSchema = z.object({
     contactId: z.string().min(1, "contactId is required"),
     method: z.string().optional(),
+    cycleId: z.string().min(1).optional(),
 });
 
 export type SettleAllForContactInput = z.infer<typeof settleAllForContactSchema>;

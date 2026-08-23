@@ -7,6 +7,7 @@ import { DraftCard } from "./draft-card";
 interface AssistantBubbleProps {
     msg: Extract<Msg, { role: "assistant" }>;
     editingDraftIndex?: number;
+    cycleName?: string;
     onConfirmDraft: (idx: number) => void;
     onDiscardDraft: (idx: number) => void;
     onEditDraft: (idx: number) => void;
@@ -16,6 +17,7 @@ interface AssistantBubbleProps {
 export function AssistantBubble({
     msg,
     editingDraftIndex,
+    cycleName,
     onConfirmDraft,
     onDiscardDraft,
     onEditDraft,
@@ -46,6 +48,7 @@ export function AssistantBubble({
                             status={statuses[idx] ?? "pending"}
                             isEditing={editingDraftIndex === idx}
                             disableAutoConfirm={isMulti}
+                            cycleName={cycleName}
                             onConfirm={() => onConfirmDraft(idx)}
                             onDiscard={() => onDiscardDraft(idx)}
                             onEdit={() => onEditDraft(idx)}

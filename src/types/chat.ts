@@ -71,4 +71,6 @@ export type Msg =
           text: string;
           drafts?: PendingDraft[];
           draftStatuses?: DraftStatus[];
+          cycleId?: string;
+          cycleName?: string;
       };
