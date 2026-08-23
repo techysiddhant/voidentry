@@ -228,8 +228,23 @@ export default function ChatPage() {
             matchedMethodId = paymentMethods.find((m) => m.type === extractedType)?.id;
         }
 
+        const amount = result.amount || 0;
+        let split = result.split || undefined;
+        if (split?.participants?.length) {
+            const count = split.participants.length;
+            split = {
+                ...split,
+                participants: split.participants.map((p: any) => ({
+                    ...p,
+                    share: typeof p.share === "number" && !isNaN(p.share) && p.share > 0
+                        ? p.share
+                        : amount / count,
+                })),
+            };
+        }
+
         return {
-            amount: result.amount || 0,
+            amount,
             note: result.note || fallbackText,
             categoryCode: result.categoryCode || categories[0]?.code || "misc",
             subCategoryCode: result.subCategoryCode || undefined,
@@ -240,7 +255,7 @@ export default function ChatPage() {
                 cardName: result.payment?.cardName || undefined,
             },
             comment: result.comment || undefined,
-            split: result.split || undefined,
+            split,
             _newPaymentMethod: result.newPaymentMethod || null,
             _newSubCategoryName: result.newSubCategoryName || null,
             _correctedInput: result.correctedInput || null,
